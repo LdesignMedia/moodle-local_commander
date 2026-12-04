@@ -37,7 +37,7 @@ The plugin will list all navigation items in a list. This list is searchable. Yo
 
 ## Description
 
-Just press ` (above the TAB key) or your configured key(s) to bring up the **commander**. Use the UP and DOWN keys to move between them, and press Enter to open one.
+Select **Quick navigation** or press the backtick key to open Commander. Type a page or setting name, then select a result or use the arrow keys and press Enter. Press Esc or select **Close** to return to the page.
 
 ## List of features
 - Quick navigation by pressing **`** (backtick) or custom configured key(s)

@@ -13,39 +13,12 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-import notification from 'core/notification';
 import Log from 'core/log';
-import { uFuzzy } from 'local_commander/ufuzzy';
+import {uFuzzy} from 'local_commander/ufuzzy';
 
-/**
- * HTML-escape a string so it is safe to embed in an HTML context.
- *
- * Defence in depth: navigation names and links are already sanitised server-side
- * (Moodle runs format_string() on visible names), but the client must not depend
- * on that. Escaping here keeps the innerHTML sinks safe even if a raw string ever
- * reaches them (e.g. a third-party navigation node).
- *
- * @param {string} str
- * @returns {string}
- */
-function escapeHtml(str) {
-    return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-}
-
-/**
- * Keyboard key codes mapped to their respective event.key values.
- */
-const KEYS = {
-    ESCAPE: 'Escape',
-    ENTER: 'Enter',
-    ARROW_UP: 'ArrowUp',
-    ARROW_DOWN: 'ArrowDown',
-};
+const DEFAULT_RESULTS = 8;
+const MAX_RESULTS = 50;
+const getString = (key, value) => M.util.get_string(key, 'local_commander', value);
 
 /**
  * Tag names that always represent a text-entry context where the trigger key
@@ -146,418 +119,315 @@ function setOptions(options) {
 }
 
 /**
- * The main commander application.
+ * Collect destinations and preserve the path through their navigation sections.
+ *
+ * @param {Object} node
+ * @param {string[]} parents
+ * @returns {Object[]}
  */
-const commanderApp = {
-    /**
-     * Modal DOM element instance.
-     */
-    mainModal: null,
+function destinations(node, parents = []) {
+    if (!node?.name) {
+        return [];
+    }
 
-    /**
-     * Modal background layer DOM element.
-     */
-    mainModalBackLayer: null,
+    const items = [];
+    if (node.link && node.link !== '#') {
+        items.push({title: node.name, path: parents.join(' → '), url: node.link});
+    }
+    for (const child of node.children ?? []) {
+        items.push(...destinations(child, [...parents, node.name]));
+    }
+    return items;
+}
 
-    /**
-     * Input field element.
-     */
-    mainModalCommand: null,
+/**
+ * Render a result label with matches marked as plain text.
+ *
+ * @param {string} text
+ * @param {string} className
+ * @param {number[]} ranges
+ * @param {number} offset
+ * @returns {HTMLElement}
+ */
+function resultLabel(text, className, ranges, offset = 0) {
+    const label = document.createElement('span');
+    label.className = className;
 
-    /**
-     * Stores all list item elements.
-     * @type {NodeListOf}
-     */
-    liSet: null,
+    const localRanges = [];
+    for (let index = 0; index < ranges.length; index += 2) {
+        const start = Math.max(0, ranges[index] - offset);
+        const end = Math.min(text.length, ranges[index + 1] - offset);
+        if (start < end) {
+            localRanges.push(start, end);
+        }
+    }
 
-    /**
-     * Flag to check if the modal is open.
-     */
-    isShow: false,
+    if (!localRanges.length) {
+        label.textContent = text;
+        return label;
+    }
 
-    /**
-     * Stores the response JSON.
-     */
-    json: null,
+    uFuzzy.highlight(text, localRanges, (part, matched) => {
+        if (!matched) {
+            return document.createTextNode(part);
+        }
+        const mark = document.createElement('mark');
+        mark.textContent = part;
+        return mark;
+    }, label, (element, child) => element.append(child));
+    return label;
+}
 
-    /**
-     * uFuzzy instance.
-     */
-    ufuzzy: null,
+/**
+ * Insert the launcher and initialise the command dialog.
+ *
+ * @param {Object} params
+ */
+function init(params) {
+    setOptions(params);
 
-    /**
-     * Array of text items.
-     */
-    textItems: [],
+    const launcher = document.createElement('button');
+    launcher.type = 'button';
+    launcher.className = 'btn btn-outline-primary local-commander-launcher';
+    launcher.textContent = getString('js:open');
+    launcher.setAttribute('aria-haspopup', 'dialog');
+    launcher.setAttribute('aria-controls', 'local_commander_modal');
+    const userMenu = document.querySelector('#usernavigation .usermenu');
+    if (userMenu) {
+        userMenu.before(launcher);
+    } else {
+        launcher.classList.add('local-commander-launcher-fixed');
+        document.body.append(launcher);
+    }
 
-    /**
-     * Render the UI.
-     */
-    render() {
-        Log.debug('Rendering UI');
-
-        // Create the modal HTML using a template literal.
-        const modalHtml = `
-            <div id="local_commander_modal" role="dialog" aria-modal="true"
-             aria-labelledby="local_commander_header">
-                <div class="local_commander-header">
-                    <h2 id="local_commander_header">${M.util.get_string('js:header', 'local_commander')}</h2>
-                </div>
-                <div class="local_commander-body">
-                    <div><ul></ul></div>
-                </div>
-                <input type="text" name="local_commander_command" id="local_commander_command"
-                 placeholder="${M.util.get_string('js:command_placeholder', 'local_commander')}"
-                  aria-label="${M.util.get_string('js:command_placeholder', 'local_commander')}">
+    const dialog = document.createElement('dialog');
+    dialog.id = 'local_commander_modal';
+    dialog.setAttribute('aria-labelledby', 'local_commander_header');
+    dialog.innerHTML = `
+        <div class="local-commander-panel">
+            <div class="local-commander-header">
+                <h2 id="local_commander_header"></h2>
+                <button type="button" class="btn local-commander-close"><span aria-hidden="true">×</span></button>
             </div>
-            <div id="local_commander_back_layer"></div>
-        `;
+            <input id="local_commander_command" name="local_commander_command" type="search"
+                class="form-control" aria-controls="local_commander_results" autocomplete="off" spellcheck="false">
+            <p class="local-commander-status" role="status"></p>
+            <button type="button" class="btn btn-link local-commander-retry" hidden></button>
+            <ul id="local_commander_results" role="listbox" hidden></ul>
+            <div class="local-commander-hints">
+                <span><kbd>↑</kbd> <kbd>↓</kbd> <span class="local-commander-move"></span></span>
+                <span><kbd>↵</kbd> <span class="local-commander-enter"></span></span>
+                <span><kbd>Esc</kbd> <span class="local-commander-dismiss"></span></span>
+            </div>
+        </div>
+    `;
+    document.body.append(dialog);
 
-        // Append the modal to the body.
-        document.body.insertAdjacentHTML('beforeend', modalHtml);
+    const input = dialog.querySelector('input');
+    const close = dialog.querySelector('.local-commander-close');
+    const status = dialog.querySelector('[role="status"]');
+    const list = dialog.querySelector('[role="listbox"]');
+    const retry = dialog.querySelector('.local-commander-retry');
+    dialog.querySelector('h2').textContent = getString('js:header');
+    input.placeholder = getString('js:command_placeholder');
+    input.setAttribute('aria-label', getString('js:search'));
+    close.setAttribute('aria-label', getString('js:close'));
+    list.setAttribute('aria-label', getString('js:results'));
+    retry.textContent = getString('js:retry');
+    dialog.querySelector('.local-commander-move').textContent = getString('js:navigate');
+    dialog.querySelector('.local-commander-enter').textContent = getString('js:select');
+    dialog.querySelector('.local-commander-dismiss').textContent = getString('js:close');
 
-        // Set references to the modal elements.
-        this.mainModal = document.getElementById('local_commander_modal');
-        this.mainModalBackLayer = document.getElementById('local_commander_back_layer');
-        this.mainModalCommand = document.getElementById('local_commander_command');
+    const fuzzy = new uFuzzy();
+    let menu = null;
+    let haystack = [];
+    let request = null;
+    let returnFocus;
+    let active = -1;
 
-        // Add event listeners.
-        this.addEventListeners();
-
-        // Load the menu content once.
-        if (!this.json) {
-            this.loadMenu();
+    const select = (index, scroll = false) => {
+        if (active >= 0) {
+            list.children[active].firstElementChild.setAttribute('aria-selected', 'false');
         }
-    },
-
-    /**
-     * Start the commander.
-     */
-    start() {
-        window.addEventListener('keydown', (e) => {
-            Log.debug(`Key pressed: ${e.keyCode}`);
-            Log.debug(`Trigger keys: ${commanderAppOptions.keys}`);
-            Log.debug(`Commander is visible: ${this.isShow}`);
-
-            // Check for arrow keys when the modal is open.
-            if (this.isShow) {
-                switch (e.key) {
-                    case KEYS.ESCAPE:
-                        this.hide();
-                        break;
-                    case KEYS.ENTER:
-                        e.preventDefault();
-                        this.goToCommand();
-                        break;
-                    case KEYS.ARROW_UP:
-                        e.preventDefault();
-                        this.navigateMenu('up');
-                        break;
-                    case KEYS.ARROW_DOWN:
-                        e.preventDefault();
-                        this.navigateMenu('down');
-                        break;
-                    default:
-                        break;
-                }
-                return;
-            }
-
-            // Check if the pressed key is one of the trigger keys.
-            if (commanderAppOptions.keys.includes(e.keyCode)) {
-                Log.debug('Commander keyboard key triggered');
-
-                // Validate that we're not in an editable area. This also covers
-                // rich text editors (TinyMCE/Atto) whose editable body and
-                // dialogs (e.g. View -> Source code) live inside an iframe or a
-                // .tox-* container, where a plain target check would miss.
-                if (isEditableContext(e)) {
-                    Log.debug('Ignoring keypress in editable element');
-                    return;
-                }
-
-                e.preventDefault();
-
-                // Render the modal if it hasn't been created yet.
-                if (!this.mainModal) {
-                    this.render();
-                }
-
-                Log.debug('Opening commander');
-
-                if (this.isShow) {
-                    this.hide();
-                } else {
-                    this.show();
-                }
-            }
-        });
-    },
-
-    /**
-     * Add event listeners to modal elements.
-     */
-    addEventListeners() {
-        // Close the modal when clicking the backdrop.
-        this.mainModalBackLayer.addEventListener('click', () => {
-            this.hide();
-        });
-
-        // Optimize search with a debounced input event.
-        const debouncedSearch = this.debounce(() => {
-            this.search(this.mainModalCommand.value);
-        }, 200);
-
-        this.mainModalCommand.addEventListener('input', debouncedSearch);
-    },
-
-    /**
-     * Debounce function to limit the rate of function execution.
-     * @param {function} func
-     * @param {number} wait
-     * @returns {function}
-     */
-    debounce(func, wait) {
-        let timeout;
-        return function(...args) {
-            clearTimeout(timeout);
-            timeout = setTimeout(() => func.apply(this, args), wait);
-        };
-    },
-
-    /**
-     * Navigate through the menu items.
-     * @param {string} direction - 'up' or 'down'
-     */
-    navigateMenu(direction) {
-        Log.debug(`Navigating ${direction}`);
-        const activeItem = this.mainModal.querySelector('ul li.active');
-        let newItem = null;
-
-        if (activeItem) {
-            activeItem.classList.remove('active');
-            newItem = direction === 'up' ? activeItem.previousElementSibling : activeItem.nextElementSibling;
-
-            while (newItem && newItem.style.display === 'none') {
-                newItem = direction === 'up' ? newItem.previousElementSibling : newItem.nextElementSibling;
-            }
-        }
-
-        if (newItem) {
-            newItem.classList.add('active');
-        } else if (activeItem) {
-            activeItem.classList.add('active');
-        }
-
-        this.scrollToActiveItem();
-    },
-
-    /**
-     * Scroll to the active menu item.
-     */
-    scrollToActiveItem() {
-        const container = this.mainModal.querySelector('.local_commander-body div');
-        const activeItem = this.mainModal.querySelector('li.active');
-
-        if (activeItem && container) {
-            container.scrollTop = activeItem.offsetTop - container.offsetTop - 10;
-        }
-    },
-
-    /**
-     * Execute the selected command.
-     */
-    goToCommand() {
-        Log.debug('Executing command');
-        const activeLink = this.mainModal.querySelector('ul li.active a');
-        if (activeLink) {
-            const link = activeLink.getAttribute('href');
-            if (link !== '#') {
-                window.location.href = link;
-            }
-        }
-    },
-
-    /**
-     * Load the menu from the server.
-     */
-    async loadMenu() {
-        try {
-            const response = await fetch(`${M.cfg.wwwroot}/local/commander/ajax.php?courseid=${commanderAppOptions.courseid}`, {
-                method: 'GET',
-                credentials: 'same-origin',
-            });
-            if (!response.ok) {
-                throw new Error('Network response was not ok');
-            }
-            this.json = await response.json();
-            Log.debug(this.json);
-            this.setMenu();
-        } catch (error) {
-            Log.error(error);
-            notification.alert(M.util.get_string('js:error_parsing', 'local_commander'));
-        }
-    },
-
-    /**
-     * Search the menu for the input word.
-     * @param {string} query
-     */
-    search(query) {
-
-        // Normalize the query.
-        const searchTerm = query.trim();
-
-        // Remove previous highlights and hide non-matching items.
-        this.liSet.forEach((li) => {
-            li.style.display = 'none';
-            li.classList.remove('active');
-        });
-
-        if (searchTerm === '') {
+        active = index;
+        if (index < 0) {
+            input.removeAttribute('aria-activedescendant');
             return;
         }
 
-        let firstMatch = null;
+        const row = list.children[index].firstElementChild;
+        row.setAttribute('aria-selected', 'true');
+        input.setAttribute('aria-activedescendant', row.id);
+        if (scroll) {
+            row.scrollIntoView({block: 'nearest'});
+        }
+    };
 
-        const u = this.ufuzzy;
-        const idxs = u.filter(this.textItems, query);
-        const info = u.info(idxs, this.textItems, query);
-        const orders = u.sort(info, this.textItems, query);
+    const showResults = () => {
+        select(-1);
+        list.replaceChildren();
+        retry.hidden = true;
+        const query = input.value.trim();
+        list.hidden = true;
+        if (menu === null) {
+            status.textContent = getString('js:loading');
+            return;
+        }
 
-        // Show matching items.
-        orders.forEach((order, index) => {
-            const idx = idxs[index];
-            const li = this.liSet[idx];
-            if (li) {
-                li.style.display = '';
-
-                // Highlight the first result.
-                if (firstMatch === null) {
-                    firstMatch = li;
-                }
-
-                try {
-                    // Escape each segment before it is wrapped, so the highlighted
-                    // markup written to innerHTML cannot contain executable HTML.
-                    const mark = (part, matched) => matched
-                        ? `<mark>${escapeHtml(part)}</mark>`
-                        : escapeHtml(part);
-                    li.querySelector('a').innerHTML = uFuzzy.highlight(
-                        li.innerText,
-                        info.ranges[index],
-                        mark,
-                    );
-                } catch (e) {
-                    Log.error('Error highlighting text:', e);
-                }
+        let matches;
+        if (query) {
+            const indices = fuzzy.filter(haystack, query) ?? [];
+            matches = [];
+            if (indices.length) {
+                const info = fuzzy.info(indices, haystack, query);
+                matches = fuzzy.sort(info, haystack, query).map(index => ({index: info.idx[index], ranges: info.ranges[index]}));
             }
+        } else {
+            matches = menu.slice(0, DEFAULT_RESULTS).map((item, index) => ({index, ranges: []}));
+        }
+
+        if (!matches.length) {
+            status.textContent = getString(query ? 'js:noresults' : 'js:nodestinations');
+            return;
+        }
+
+        const results = document.createDocumentFragment();
+        matches.slice(0, MAX_RESULTS).forEach(({index, ranges}) => {
+            const item = menu[index];
+            const li = document.createElement('li');
+            li.setAttribute('role', 'presentation');
+            const link = document.createElement('a');
+            link.id = `local_commander_result_${index}`;
+            link.href = item.url;
+            link.tabIndex = -1;
+            link.setAttribute('role', 'option');
+            link.setAttribute('aria-selected', 'false');
+
+            link.append(resultLabel(item.title, 'local-commander-title', ranges));
+            if (item.path) {
+                const path = resultLabel(item.path, 'local-commander-path', ranges, item.title.length + 1);
+                path.title = item.path;
+                link.append(path);
+            }
+
+            li.append(link);
+            results.append(li);
         });
+        list.append(results);
+        list.scrollTop = 0;
+        list.hidden = false;
+        status.textContent = getString(!query ? 'js:suggested' :
+            (matches.length > MAX_RESULTS ? 'js:morematches' : 'js:matchcount'), matches.length);
+        select(0);
+    };
 
-        if (firstMatch) {
-            firstMatch.classList.add('active');
-            this.scrollToActiveItem();
-        }
-    },
-
-    /**
-     * Build the command menu.
-     */
-    setMenu() {
-        Log.debug('Setting up menu');
-
-        let html = '';
-
-        if (commanderAppOptions.courseid > 0 && this.json.courseadmin) {
-            Log.debug('Including course administration menu');
-            html += this.renderMenuItems(this.json.courseadmin, '');
-        }
-
-        if (this.json.admin) {
-            html += this.renderMenuItems(this.json.admin, '');
-        }
-
-        // Initialize uFuzzy with the menu items.
-        this.ufuzzy = new uFuzzy();
-
-        const ulElement = this.mainModal.querySelector('.local_commander-body ul');
-        ulElement.innerHTML = html;
-
-        this.liSet = this.mainModal.querySelectorAll('.local_commander-body ul li');
-
-        this.liSet.forEach((li) => {
-            this.textItems.push(li.innerText);
-        });
-    },
-
-    /**
-     * Render menu items recursively.
-     * @param {object} item
-     * @param {string} parentName
-     * @returns {string}
-     */
-    renderMenuItems(item, parentName) {
-        if (!item.name) {
-            return '';
-        }
-
-        let html = '';
-
-        const fullName = parentName ? `${parentName} → ${item.name}` : item.name;
-        html += `<li><a href="${escapeHtml(item.link)}">${escapeHtml(fullName)}</a></li>`;
-
-        if (item.haschildren && item.children) {
-            item.children.forEach((child) => {
-                html += this.renderMenuItems(child, fullName);
+    const loadMenu = async() => {
+        try {
+            const response = await fetch(`${M.cfg.wwwroot}/local/commander/ajax.php?courseid=${commanderAppOptions.courseid}`, {
+                credentials: 'same-origin',
             });
+            if (!response.ok) {
+                throw new Error(`Commander menu request failed (${response.status})`);
+            }
+            const data = await response.json();
+            menu = [...destinations(data.courseadmin), ...destinations(data.admin)];
+            haystack = menu.map(item => `${item.title} ${item.path}`);
+            showResults();
+        } catch (error) {
+            Log.error(error);
+            status.textContent = getString('js:loaderror');
+            retry.hidden = false;
+        } finally {
+            request = null;
         }
+    };
 
-        return html;
-    },
+    const open = () => {
+        if (dialog.open) {
+            return;
+        }
+        returnFocus = document.activeElement;
+        input.value = '';
+        showResults();
+        dialog.showModal();
+        input.focus();
+        if (menu === null && request === null) {
+            request = loadMenu();
+        }
+    };
 
-    /**
-     * Show the modal.
-     */
-    show() {
-        this.mainModal.style.display = 'block';
-        this.mainModalBackLayer.style.display = 'block';
-        this.isShow = true;
+    launcher.addEventListener('click', open);
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', event => {
+        if (event.target === dialog) {
+            dialog.close();
+        }
+    });
+    dialog.addEventListener('close', () => {
+        if (returnFocus?.isConnected && returnFocus !== document.body) {
+            returnFocus.focus();
+        } else {
+            launcher.focus();
+        }
+    });
+    retry.addEventListener('click', () => {
+        if (request === null) {
+            showResults();
+            input.focus();
+            request = loadMenu();
+        }
+    });
+    input.addEventListener('input', () => {
+        if (menu !== null) {
+            showResults();
+        }
+    });
 
-        // Focus on the search field.
-        this.mainModalCommand.focus();
-    },
+    input.addEventListener('keydown', event => {
+        if (event.isComposing || active < 0) {
+            return;
+        }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            list.children[active].firstElementChild.click();
+        } else if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+            event.preventDefault();
+            const next = active + (event.key === 'ArrowDown' ? 1 : -1);
+            select(Math.min(Math.max(0, next), list.children.length - 1), true);
+        }
+    });
 
-    /**
-     * Hide the modal.
-     */
-    hide() {
-        this.mainModal.style.display = 'none';
-        this.mainModalBackLayer.style.display = 'none';
-        this.isShow = false;
+    dialog.addEventListener('keydown', event => {
+        if (event.isComposing) {
+            return;
+        }
+        // Some browsers handle Escape on a search input before dismissing the dialog.
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            dialog.close();
+            return;
+        }
+        if (event.key !== 'Tab') {
+            return;
+        }
+        const first = close;
+        const last = retry.hidden ? input : retry;
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
 
-        // Clear the search input.
-        this.mainModalCommand.value = '';
-
-        // Reset the menu.
-        this.search('');
-    },
-};
-
-/**
- * Initialize the module.
- * @param {object} params
- */
-function init(params) {
-    // Set the options.
-    setOptions(params);
-
-    // Wait for the DOM to be fully loaded.
-    Log.debug('Local commander v4.5.0 initialized');
-    Log.debug(commanderAppOptions);
-
-    commanderApp.start();
+    window.addEventListener('keydown', event => {
+        if (!dialog.open && !event.defaultPrevented && !event.isComposing &&
+                commanderAppOptions.keys.includes(event.keyCode) && !isEditableContext(event)) {
+            event.preventDefault();
+            open();
+        }
+    });
 }
 
-export default {
-    init,
-};
+export default {init};

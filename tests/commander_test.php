@@ -39,11 +39,13 @@ global $CFG;
  * @copyright 12/09/2023 Mfreak.nl | LdesignMedia.nl - Luuk Verhoeven
  * @author    Luuk Verhoeven
  **/
-class commander_test extends \advanced_testcase {
+#[\PHPUnit\Framework\Attributes\CoversClass(navigation::class)]
+final class commander_test extends \advanced_testcase {
     /**
      * Setup test data.
      */
     protected function setUp(): void {
+        parent::setUp();
         $this->resetAfterTest(true);
         $this->setAdminUser();
     }
@@ -51,7 +53,7 @@ class commander_test extends \advanced_testcase {
     /**
      * Test navigation site admin
      */
-    public function test_navigation_site() {
+    public function test_navigation_site(): void {
         global $PAGE, $SITE;
 
         $PAGE->set_url('/');
@@ -68,7 +70,7 @@ class commander_test extends \advanced_testcase {
     /**
      * Test navigation course admin
      */
-    public function test_navigation_course() {
+    public function test_navigation_course(): void {
         global $PAGE;
 
         $course = $this->getDataGenerator()->create_course();
