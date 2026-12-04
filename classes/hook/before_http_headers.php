@@ -80,8 +80,21 @@ class before_http_headers {
 
         $PAGE->requires->strings_for_js([
             'js:header',
-            'js:error_parsing',
             'js:command_placeholder',
+            'js:open',
+            'js:close',
+            'js:search',
+            'js:results',
+            'js:retry',
+            'js:navigate',
+            'js:select',
+            'js:loading',
+            'js:loaderror',
+            'js:noresults',
+            'js:nodestinations',
+            'js:suggested',
+            'js:matchcount',
+            'js:morematches',
         ], 'local_commander');
     }
 }

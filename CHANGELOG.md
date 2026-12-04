@@ -28,6 +28,15 @@ Types of changes
 * **Fixed** for any bug fixes.
 * **Security** in case of vulnerabilities.
 
+## Version (5.3.1) - 2026-12-04
+### Added
+- Open Commander using the Quick navigation button or the configured keyboard shortcut.
+- Show suggested destinations and clear messages while loading, when a search has no matches, or when loading fails.
+
+### Changed
+- Put search above the results and rank destinations by relevance. Show page titles separately from their Moodle navigation paths.
+- Keep keyboard focus in the dialog while it is open and return it to the previous control when it closes.
+
 ## Version (5.3.0) - 2026-10-16
 ### Added
 - Moodle 5.3 support: `$plugin->supported` raised from `[401, 501]` to `[401, 503]`, which also covers Moodle 5.2. Tested in the browser on Moodle 5.3 (Build: 20261005, PHP 8.3): opening Commander, fuzzy search, keyboard navigation, admin and course administration items, the trigger key setting (multiple keys, validation), role access (editing teacher yes, student no) and the rich text editor guard (#19), including the new TinyMCE source code editor. The navigation output was also checked from the CLI on Moodle 5.3 with PHP 8.4 and on Moodle 5.2 (Build: 20260420).
