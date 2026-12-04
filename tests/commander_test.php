@@ -38,8 +38,8 @@ global $CFG;
  * @package   local_commander
  * @copyright 12/09/2023 Mfreak.nl | LdesignMedia.nl - Luuk Verhoeven
  * @author    Luuk Verhoeven
+ * @covers \local_commander\navigation
  **/
-#[\PHPUnit\Framework\Attributes\CoversClass(navigation::class)]
 final class commander_test extends \advanced_testcase {
     /**
      * Setup test data.

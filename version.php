@@ -23,6 +23,7 @@
  * @copyright 2018 MFreak.nl
  * @author    Luuk Verhoeven
  **/
+
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->release = '5.3.0';
