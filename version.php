@@ -26,9 +26,9 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->release = '5.3.0';
+$plugin->release = '5.3.1';
 $plugin->maturity = MATURITY_STABLE;
-$plugin->version = 2026101600;
+$plugin->version = 2026120400;
 $plugin->requires = 2022041900;
 $plugin->component = 'local_commander';
 $plugin->supported = [401, 503];
