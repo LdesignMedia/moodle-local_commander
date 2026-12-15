@@ -81,7 +81,6 @@ class before_http_headers {
         $PAGE->requires->strings_for_js([
             'js:header',
             'js:command_placeholder',
-            'js:open',
             'js:close',
             'js:search',
             'js:results',

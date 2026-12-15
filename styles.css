@@ -1,17 +1,3 @@
-.local-commander-launcher {
-    flex-shrink: 0;
-    margin-inline-end: 0.5rem;
-    white-space: nowrap;
-}
-
-.local-commander-launcher-fixed {
-    position: fixed;
-    inset-inline-start: 1rem;
-    inset-block-end: 1rem;
-    z-index: 1020;
-    background: var(--bs-body-bg, #fff);
-}
-
 #local_commander_modal {
     box-sizing: border-box;
     width: calc(100% - 2rem);
@@ -147,10 +133,6 @@
 }
 
 @media (max-width: 575px) {
-    .local-commander-launcher {
-        min-height: 2.75rem;
-        font-size: 0.8125rem;
-    }
     #local_commander_modal {
         margin-block-start: 1rem;
     }

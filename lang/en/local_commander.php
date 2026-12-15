@@ -40,7 +40,6 @@ $string['js:morematches'] = 'Showing the first 50 of {$a} matches. Refine your s
 $string['js:navigate'] = 'Move';
 $string['js:nodestinations'] = 'There are no destinations available on this page.';
 $string['js:noresults'] = 'No matching destinations. Try a different search.';
-$string['js:open'] = 'Quick navigation';
 $string['js:results'] = 'Navigation destinations';
 $string['js:retry'] = 'Try again';
 $string['js:search'] = 'Search destinations';

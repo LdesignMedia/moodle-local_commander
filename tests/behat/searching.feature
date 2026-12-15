@@ -74,25 +74,30 @@ Feature: Can use local commander search tool
     And I wait "1" seconds
     And I should see "Local Commander" in the "body" "css_element"
 
-  Scenario: Open Commander without a shortcut and recover from an empty search
-    Given I log in as "admin"
+  Scenario: Open Commander with a shortcut and recover from an empty search
+    Given the following config values are set as admin:
+      | keys | 75 | local_commander |
+    And I log in as "admin"
     And I am on homepage
-    When I press "Quick navigation"
+    When I press the k key
     Then I should see "Suggested destinations" in the "#local_commander_modal" "css_element"
+    And "Quick navigation" "button" should not exist
     When I set the field "local_commander_command" to "zzzzxyzunmatched"
     Then I should see "No matching destinations" in the "#local_commander_modal" "css_element"
     When I click on "#local_commander_modal .local-commander-close" "css_element"
     Then "#local_commander_modal[open]" "css_element" should not exist
 
   Scenario: Search course destinations as an editing teacher
-    Given I log in as "teacher1"
+    Given the following config values are set as admin:
+      | keys | 75 | local_commander |
+    And I log in as "teacher1"
     And I am on "Course 1" course homepage
-    When I press "Quick navigation"
+    When I press the k key
     And I set the field "local_commander_command" to "Gradebook setup"
     Then I should see "Gradebook setup" in the "#local_commander_results" "css_element"
     And "#local_commander_command[aria-activedescendant]" "css_element" should exist
 
-  Scenario: The launcher is unavailable to a student
+  Scenario: Commander is unavailable to a student
     Given I log in as "student1"
     When I am on "Course 1" course homepage
-    Then "Quick navigation" "button" should not exist
+    Then "#local_commander_modal" "css_element" should not exist
