@@ -179,26 +179,12 @@ function resultLabel(text, className, ranges, offset = 0) {
 }
 
 /**
- * Insert the launcher and initialise the command dialog.
+ * Initialise the command dialog.
  *
  * @param {Object} params
  */
 function init(params) {
     setOptions(params);
-
-    const launcher = document.createElement('button');
-    launcher.type = 'button';
-    launcher.className = 'btn btn-outline-primary local-commander-launcher';
-    launcher.textContent = getString('js:open');
-    launcher.setAttribute('aria-haspopup', 'dialog');
-    launcher.setAttribute('aria-controls', 'local_commander_modal');
-    const userMenu = document.querySelector('#usernavigation .usermenu');
-    if (userMenu) {
-        userMenu.before(launcher);
-    } else {
-        launcher.classList.add('local-commander-launcher-fixed');
-        document.body.append(launcher);
-    }
 
     const dialog = document.createElement('dialog');
     dialog.id = 'local_commander_modal';
@@ -356,7 +342,6 @@ function init(params) {
         }
     };
 
-    launcher.addEventListener('click', open);
     close.addEventListener('click', () => dialog.close());
     dialog.addEventListener('click', event => {
         if (event.target === dialog) {
@@ -366,8 +351,6 @@ function init(params) {
     dialog.addEventListener('close', () => {
         if (returnFocus?.isConnected && returnFocus !== document.body) {
             returnFocus.focus();
-        } else {
-            launcher.focus();
         }
     });
     retry.addEventListener('click', () => {

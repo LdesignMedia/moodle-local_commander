@@ -28,6 +28,10 @@ Types of changes
 * **Fixed** for any bug fixes.
 * **Security** in case of vulnerabilities.
 
+## Unreleased
+### Removed
+- Removed the Quick navigation button from the page header and its floating fallback. The configured keyboard shortcuts still open Commander.
+
 ## Version (5.3.1) - 2026-12-04
 ### Added
 - Open Commander using the Quick navigation button or the configured keyboard shortcut.
