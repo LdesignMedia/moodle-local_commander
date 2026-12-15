@@ -48,6 +48,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: plugin
+          persist-credentials: false
           fetch-depth: 0
 
       # No token: the index is public, and checkout would otherwise persist
@@ -57,13 +58,21 @@ jobs:
         with:
           repository: ${{ env.CAMP_INDEX_REPO }}
           path: index-repo
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Install camp tools
-        run: pip install --quiet "git+https://github.com/camp-registry/camp-tools@v0.2.27"
+      - name: Install the camp tools used by the index validator
+        run: |
+          read -r tag sha < index-repo/.camp-tools-version
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid camp-tools commit in index-repo/.camp-tools-version"
+            exit 1
+          fi
+          echo "Installing camp-tools $tag ($sha)"
+          pip install --quiet "git+https://github.com/camp-registry/camp-tools@${sha}"
 
       - name: Resolve component name
         run: |
